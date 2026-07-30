@@ -1,6 +1,7 @@
 package com.blacktogreen.caorina.controller;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -96,5 +97,78 @@ class AuthControllerIntegrationTest {
     String token = jwtService.generateToken(testUser);
     mvc.perform(get("/api/drug-categories").header("Authorization", "Bearer " + token))
         .andExpect(status().isOk());
+  }
+
+  @Test
+  void changePassword_shouldReturn204AndActuallyChangePassword_whenCurrentPasswordIsCorrect()
+      throws Exception {
+    String token = jwtService.generateToken(testUser);
+    mvc.perform(
+            patch("/auth/password")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"currentPassword":"secret","newPassword":"newSecret1"}
+                    """))
+        .andExpect(status().isNoContent());
+
+    mvc.perform(
+            post("/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"test@tcm.fr","password":"secret"}
+                    """))
+        .andExpect(status().isUnauthorized());
+
+    mvc.perform(
+            post("/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"test@tcm.fr","password":"newSecret1"}
+                    """))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void changePassword_shouldReturn400_whenCurrentPasswordIsWrong() throws Exception {
+    String token = jwtService.generateToken(testUser);
+    mvc.perform(
+            patch("/auth/password")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"currentPassword":"wrong","newPassword":"newSecret1"}
+                    """))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void changePassword_shouldReturn400_whenNewPasswordIsTooShort() throws Exception {
+    String token = jwtService.generateToken(testUser);
+    mvc.perform(
+            patch("/auth/password")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"currentPassword":"secret","newPassword":"short"}
+                    """))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void changePassword_shouldReturn401_withoutToken() throws Exception {
+    mvc.perform(
+            patch("/auth/password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"currentPassword":"secret","newPassword":"newSecret1"}
+                    """))
+        .andExpect(status().isUnauthorized());
   }
 }

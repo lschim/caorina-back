@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -24,6 +25,7 @@ public class AppUser implements UserDetails {
   @Column(nullable = false, unique = true)
   private String email;
 
+  @Setter
   @Column(nullable = false)
   private String passwordHash;
 

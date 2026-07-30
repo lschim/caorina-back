@@ -1,6 +1,8 @@
 package com.blacktogreen.caorina.service;
 
+import com.blacktogreen.caorina.command.ChangePasswordCmd;
 import com.blacktogreen.caorina.command.CreateUserCmd;
+import com.blacktogreen.caorina.controller.NotFoundException;
 import com.blacktogreen.caorina.dto.AppUserDto;
 import com.blacktogreen.caorina.model.AppUser;
 import com.blacktogreen.caorina.model.AppUserRole;
@@ -26,5 +28,23 @@ public class AppUserService {
     AppUser saved = userRepository.save(user);
     return new AppUserDto(
         saved.getId(), saved.getEmail(), saved.getRole().name(), saved.getCreatedAt());
+  }
+
+  public void changePassword(String email, ChangePasswordCmd cmd) {
+    AppUser user =
+        userRepository
+            .findByEmail(email)
+            .orElseThrow(() -> new NotFoundException("User not found: " + email));
+
+    if (!passwordEncoder.matches(cmd.currentPassword(), user.getPasswordHash())) {
+      throw new IllegalArgumentException("mot de passe actuel incorrect");
+    }
+    if (cmd.newPassword() == null || cmd.newPassword().length() < 8) {
+      throw new IllegalArgumentException(
+          "le nouveau mot de passe doit contenir au moins 8 caractères");
+    }
+
+    user.setPasswordHash(passwordEncoder.encode(cmd.newPassword()));
+    userRepository.save(user);
   }
 }
