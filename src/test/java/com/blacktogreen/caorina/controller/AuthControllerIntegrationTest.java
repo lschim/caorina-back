@@ -100,6 +100,21 @@ class AuthControllerIntegrationTest {
   }
 
   @Test
+  void me_shouldReturn200WithUserInfo_whenAuthenticated() throws Exception {
+    String token = jwtService.generateToken(testUser);
+    mvc.perform(get("/auth/me").header("Authorization", "Bearer " + token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.email").value("test@tcm.fr"))
+        .andExpect(jsonPath("$.role").value("USER"))
+        .andExpect(jsonPath("$.id").isNotEmpty());
+  }
+
+  @Test
+  void me_shouldReturn401_withoutToken() throws Exception {
+    mvc.perform(get("/auth/me")).andExpect(status().isUnauthorized());
+  }
+
+  @Test
   void changePassword_shouldReturn204AndActuallyChangePassword_whenCurrentPasswordIsCorrect()
       throws Exception {
     String token = jwtService.generateToken(testUser);

@@ -2,6 +2,7 @@ package com.blacktogreen.caorina.controller;
 
 import com.blacktogreen.caorina.command.ChangePasswordCmd;
 import com.blacktogreen.caorina.command.LoginCmd;
+import com.blacktogreen.caorina.dto.AppUserDto;
 import com.blacktogreen.caorina.dto.LoginResponse;
 import com.blacktogreen.caorina.repository.AppUserRepository;
 import com.blacktogreen.caorina.service.AppUserService;
@@ -10,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -47,6 +49,11 @@ public class AuthController {
                 ResponseEntity.ok(
                     new LoginResponse(jwtService.generateToken(user), user.getRole().name())))
         .orElse(ResponseEntity.status(401).build());
+  }
+
+  @GetMapping("/me")
+  public AppUserDto me(Authentication authentication) {
+    return appUserService.getByEmail(authentication.getName());
   }
 
   @PatchMapping("/password")
