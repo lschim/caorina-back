@@ -30,6 +30,15 @@ public class AppUserService {
         saved.getId(), saved.getEmail(), saved.getRole().name(), saved.getCreatedAt());
   }
 
+  public AppUserDto getByEmail(String email) {
+    AppUser user =
+        userRepository
+            .findByEmail(email)
+            .orElseThrow(() -> new NotFoundException("User not found: " + email));
+    return new AppUserDto(
+        user.getId(), user.getEmail(), user.getRole().name(), user.getCreatedAt());
+  }
+
   public void changePassword(String email, ChangePasswordCmd cmd) {
     AppUser user =
         userRepository
