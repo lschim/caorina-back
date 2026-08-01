@@ -81,4 +81,25 @@ class AppUserServiceIntegrationTest {
     assertThatThrownBy(() -> appUserService.register(new RegisterCmd("   ", "password1")))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void register_shouldNormalizeEmailToLowerCase_andRejectDuplicateWithDifferentCase() {
+    AppUserDto dto = appUserService.register(new RegisterCmd("Mixed@TCM.fr", "password1"));
+
+    assertThat(dto.email()).isEqualTo("mixed@tcm.fr");
+
+    AppUser saved = userRepository.findByEmail("mixed@tcm.fr").orElseThrow();
+    assertThat(saved.getEmail()).isEqualTo("mixed@tcm.fr");
+
+    assertThatThrownBy(() -> appUserService.register(new RegisterCmd("mixed@tcm.fr", "password1")))
+        .isInstanceOf(ConflictException.class);
+  }
+
+  @Test
+  void register_shouldThrowIllegalArgument_whenEmailExceedsMaxLength() {
+    String tooLongEmail = "a".repeat(250) + "@tcm.fr";
+
+    assertThatThrownBy(() -> appUserService.register(new RegisterCmd(tooLongEmail, "password1")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
 }
