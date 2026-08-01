@@ -35,7 +35,9 @@ public class AppUserService {
   }
 
   public AppUserDto register(RegisterCmd cmd) {
-    if (!EMAIL_PATTERN.matcher(cmd.email()).matches()) {
+    if (cmd.email() == null
+        || cmd.email().isBlank()
+        || !EMAIL_PATTERN.matcher(cmd.email()).matches()) {
       throw new IllegalArgumentException("format d'email invalide");
     }
     validatePasswordLength(cmd.password());

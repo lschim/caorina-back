@@ -69,4 +69,16 @@ class AppUserServiceIntegrationTest {
     assertThatThrownBy(() -> appUserService.register(new RegisterCmd("new2@tcm.fr", "short")))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void register_shouldThrowIllegalArgument_whenEmailIsNull() {
+    assertThatThrownBy(() -> appUserService.register(new RegisterCmd(null, "password1")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void register_shouldThrowIllegalArgument_whenEmailIsBlank() {
+    assertThatThrownBy(() -> appUserService.register(new RegisterCmd("   ", "password1")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
 }
