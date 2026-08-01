@@ -186,4 +186,78 @@ class AuthControllerIntegrationTest {
                     """))
         .andExpect(status().isUnauthorized());
   }
+
+  @Test
+  void register_shouldReturn201AndCreateUserWithUserRole_whenInputIsValid() throws Exception {
+    mvc.perform(
+            post("/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"newuser@tcm.fr","password":"password1"}
+                    """))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.email").value("newuser@tcm.fr"))
+        .andExpect(jsonPath("$.role").value("USER"))
+        .andExpect(jsonPath("$.id").isNotEmpty());
+  }
+
+  @Test
+  void register_shouldNotLogUserIn_soLoginIsStillRequiredAfterwards() throws Exception {
+    mvc.perform(
+            post("/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"another@tcm.fr","password":"password1"}
+                    """))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.token").doesNotExist());
+
+    mvc.perform(
+            post("/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"another@tcm.fr","password":"password1"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.token").isNotEmpty());
+  }
+
+  @Test
+  void register_shouldReturn409_whenEmailAlreadyExists() throws Exception {
+    mvc.perform(
+            post("/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"test@tcm.fr","password":"password1"}
+                    """))
+        .andExpect(status().isConflict());
+  }
+
+  @Test
+  void register_shouldReturn400_whenEmailFormatIsInvalid() throws Exception {
+    mvc.perform(
+            post("/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"not-an-email","password":"password1"}
+                    """))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void register_shouldReturn400_whenPasswordIsTooShort() throws Exception {
+    mvc.perform(
+            post("/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"shortpass@tcm.fr","password":"short"}
+                    """))
+        .andExpect(status().isBadRequest());
+  }
 }
