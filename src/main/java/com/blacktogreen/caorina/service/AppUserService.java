@@ -9,6 +9,7 @@ import com.blacktogreen.caorina.dto.AppUserDto;
 import com.blacktogreen.caorina.model.AppUser;
 import com.blacktogreen.caorina.model.AppUserRole;
 import com.blacktogreen.caorina.repository.AppUserRepository;
+import java.util.Locale;
 import java.util.regex.Pattern;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -35,19 +36,21 @@ public class AppUserService {
   }
 
   public AppUserDto register(RegisterCmd cmd) {
-    if (cmd.email() == null
-        || cmd.email().isBlank()
-        || !EMAIL_PATTERN.matcher(cmd.email()).matches()) {
+    String email = cmd.email() == null ? null : cmd.email().trim().toLowerCase(Locale.ROOT);
+
+    if (email == null || email.isBlank() || email.length() > 255) {
+      throw new IllegalArgumentException("format d'email invalide");
+    }
+    if (!EMAIL_PATTERN.matcher(email).matches()) {
       throw new IllegalArgumentException("format d'email invalide");
     }
     validatePasswordLength(cmd.password());
 
-    if (userRepository.findByEmail(cmd.email()).isPresent()) {
+    if (userRepository.findByEmail(email).isPresent()) {
       throw new ConflictException("cet email est déjà utilisé");
     }
 
-    AppUser user =
-        new AppUser(cmd.email(), passwordEncoder.encode(cmd.password()), AppUserRole.USER);
+    AppUser user = new AppUser(email, passwordEncoder.encode(cmd.password()), AppUserRole.USER);
     AppUser saved = userRepository.save(user);
     return toDto(saved);
   }
