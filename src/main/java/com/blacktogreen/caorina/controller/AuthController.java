@@ -2,6 +2,7 @@ package com.blacktogreen.caorina.controller;
 
 import com.blacktogreen.caorina.command.ChangePasswordCmd;
 import com.blacktogreen.caorina.command.LoginCmd;
+import com.blacktogreen.caorina.command.RegisterCmd;
 import com.blacktogreen.caorina.dto.AppUserDto;
 import com.blacktogreen.caorina.dto.LoginResponse;
 import com.blacktogreen.caorina.repository.AppUserRepository;
@@ -49,6 +50,12 @@ public class AuthController {
                 ResponseEntity.ok(
                     new LoginResponse(jwtService.generateToken(user), user.getRole().name())))
         .orElse(ResponseEntity.status(401).build());
+  }
+
+  @PostMapping("/register")
+  @ResponseStatus(HttpStatus.CREATED)
+  public AppUserDto register(@RequestBody RegisterCmd cmd) {
+    return appUserService.register(cmd);
   }
 
   @GetMapping("/me")

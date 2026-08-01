@@ -32,7 +32,7 @@ public class SecurityConfig {
                     (req, res, ex) -> res.sendError(HttpServletResponse.SC_UNAUTHORIZED)))
         .authorizeHttpRequests(
             auth ->
-                auth.requestMatchers(HttpMethod.POST, "/auth/login")
+                auth.requestMatchers(HttpMethod.POST, "/auth/login", "/auth/register")
                     .permitAll()
                     .requestMatchers("/admin/**")
                     .hasRole("ADMIN")
