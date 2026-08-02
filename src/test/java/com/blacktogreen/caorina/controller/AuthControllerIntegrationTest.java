@@ -45,6 +45,7 @@ class AuthControllerIntegrationTest {
   @BeforeEach
   void setUp() {
     testUser = new AppUser("test@tcm.fr", passwordEncoder.encode("secret"), AppUserRole.USER);
+    testUser.setEmailVerified(true);
     entityManager.persist(testUser);
     entityManager.flush();
   }
@@ -214,6 +215,8 @@ class AuthControllerIntegrationTest {
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.token").doesNotExist());
 
+    // register no longer auto-verifies the email (Task 3), so login is blocked (403) until the
+    // user goes through the verify-email flow — see verifyEmail_shouldReturn204AndAllowLogin_*.
     mvc.perform(
             post("/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -221,8 +224,7 @@ class AuthControllerIntegrationTest {
                     """
                     {"email":"another@tcm.fr","password":"password1"}
                     """))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.token").isNotEmpty());
+        .andExpect(status().isForbidden());
   }
 
   @Test
@@ -259,5 +261,118 @@ class AuthControllerIntegrationTest {
                     {"email":"shortpass@tcm.fr","password":"short"}
                     """))
         .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void login_shouldReturn403_whenEmailIsNotVerified() throws Exception {
+    AppUser unverified =
+        new AppUser("unverified@tcm.fr", passwordEncoder.encode("secret"), AppUserRole.USER);
+    entityManager.persist(unverified);
+    entityManager.flush();
+
+    mvc.perform(
+            post("/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"unverified@tcm.fr","password":"secret"}
+                    """))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void login_shouldReturn401_notForbidden_whenPasswordIsWrongAndEmailIsNotVerified()
+      throws Exception {
+    AppUser unverified =
+        new AppUser("unverifiedwrongpw@tcm.fr", passwordEncoder.encode("secret"), AppUserRole.USER);
+    entityManager.persist(unverified);
+    entityManager.flush();
+
+    mvc.perform(
+            post("/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"unverifiedwrongpw@tcm.fr","password":"wrong"}
+                    """))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void verifyEmail_shouldReturn204AndAllowLogin_whenTokenIsValid() throws Exception {
+    mvc.perform(
+            post("/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"verifyflow@tcm.fr","password":"password1"}
+                    """))
+        .andExpect(status().isCreated());
+
+    AppUser registered =
+        entityManager
+            .createQuery("select u from AppUser u where u.email = :email", AppUser.class)
+            .setParameter("email", "verifyflow@tcm.fr")
+            .getSingleResult();
+    String token = registered.getVerificationToken();
+
+    mvc.perform(get("/auth/verify-email").param("token", token)).andExpect(status().isNoContent());
+
+    mvc.perform(
+            post("/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"verifyflow@tcm.fr","password":"password1"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.token").isNotEmpty());
+  }
+
+  @Test
+  void verifyEmail_shouldReturn400_whenTokenIsUnknown() throws Exception {
+    mvc.perform(get("/auth/verify-email").param("token", "not-a-real-token"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void resendVerification_shouldReturn404_whenEmailIsUnknown() throws Exception {
+    mvc.perform(
+            post("/auth/resend-verification")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"nobody@tcm.fr"}
+                    """))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void resendVerification_shouldReturn400_whenAlreadyVerified() throws Exception {
+    mvc.perform(
+            post("/auth/resend-verification")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"test@tcm.fr"}
+                    """))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void resendVerification_shouldReturn204_whenEmailIsUnverified() throws Exception {
+    AppUser unverified =
+        new AppUser("resendflow@tcm.fr", passwordEncoder.encode("secret"), AppUserRole.USER);
+    entityManager.persist(unverified);
+    entityManager.flush();
+
+    mvc.perform(
+            post("/auth/resend-verification")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"resendflow@tcm.fr"}
+                    """))
+        .andExpect(status().isNoContent());
   }
 }
