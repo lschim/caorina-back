@@ -5,11 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.blacktogreen.caorina.command.RegisterCmd;
 import com.blacktogreen.caorina.controller.ConflictException;
+import com.blacktogreen.caorina.controller.NotFoundException;
 import com.blacktogreen.caorina.dto.AppUserDto;
 import com.blacktogreen.caorina.model.AppUser;
 import com.blacktogreen.caorina.model.AppUserRole;
 import com.blacktogreen.caorina.repository.AppUserRepository;
 import jakarta.persistence.EntityManager;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -34,6 +36,7 @@ class AppUserServiceIntegrationTest {
   @Autowired private AppUserRepository userRepository;
   @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private EntityManager entityManager;
+  @Autowired private StubEmailService stubEmailService;
 
   @Test
   void register_shouldCreateUserWithUserRole_whenInputIsValid() {
@@ -109,5 +112,85 @@ class AppUserServiceIntegrationTest {
 
     AppUser saved = userRepository.findByEmail("defaultverify@tcm.fr").orElseThrow();
     assertThat(saved.isEmailVerified()).isFalse();
+    assertThat(saved.getVerificationToken()).isNotNull();
+    assertThat(saved.getVerificationTokenExpiresAt()).isNotNull();
+    assertThat(saved.getVerificationTokenExpiresAt()).isAfter(LocalDateTime.now());
+  }
+
+  @Test
+  void register_shouldSendVerificationEmailWithLinkContainingToken() {
+    stubEmailService.clear();
+
+    appUserService.register(new RegisterCmd("emailcheck@tcm.fr", "password1"));
+
+    AppUser saved = userRepository.findByEmail("emailcheck@tcm.fr").orElseThrow();
+    assertThat(stubEmailService.getSentEmails()).hasSize(1);
+    StubEmailService.SentEmail sent = stubEmailService.getSentEmails().get(0);
+    assertThat(sent.toEmail()).isEqualTo("emailcheck@tcm.fr");
+    assertThat(sent.verificationLink()).contains(saved.getVerificationToken());
+  }
+
+  @Test
+  void verifyEmail_shouldMarkVerifiedAndClearToken_whenTokenIsValid() {
+    AppUserDto dto = appUserService.register(new RegisterCmd("toverify@tcm.fr", "password1"));
+    AppUser saved = userRepository.findByEmail("toverify@tcm.fr").orElseThrow();
+    String token = saved.getVerificationToken();
+
+    appUserService.verifyEmail(token);
+
+    AppUser verified = userRepository.findByEmail("toverify@tcm.fr").orElseThrow();
+    assertThat(verified.isEmailVerified()).isTrue();
+    assertThat(verified.getVerificationToken()).isNull();
+    assertThat(verified.getVerificationTokenExpiresAt()).isNull();
+  }
+
+  @Test
+  void verifyEmail_shouldThrowIllegalArgument_whenTokenIsUnknown() {
+    assertThatThrownBy(() -> appUserService.verifyEmail("not-a-real-token"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void verifyEmail_shouldThrowIllegalArgument_whenTokenIsExpired() {
+    appUserService.register(new RegisterCmd("expiredtoken@tcm.fr", "password1"));
+    AppUser saved = userRepository.findByEmail("expiredtoken@tcm.fr").orElseThrow();
+    saved.setVerificationTokenExpiresAt(LocalDateTime.now().minusMinutes(1));
+    entityManager.persist(saved);
+    entityManager.flush();
+
+    assertThatThrownBy(() -> appUserService.verifyEmail(saved.getVerificationToken()))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void resendVerification_shouldThrowNotFound_whenEmailIsUnknown() {
+    assertThatThrownBy(() -> appUserService.resendVerification("nobody@tcm.fr"))
+        .isInstanceOf(NotFoundException.class);
+  }
+
+  @Test
+  void resendVerification_shouldThrowIllegalArgument_whenAlreadyVerified() {
+    appUserService.register(new RegisterCmd("alreadyverified@tcm.fr", "password1"));
+    AppUser saved = userRepository.findByEmail("alreadyverified@tcm.fr").orElseThrow();
+    appUserService.verifyEmail(saved.getVerificationToken());
+
+    assertThatThrownBy(() -> appUserService.resendVerification("alreadyverified@tcm.fr"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void resendVerification_shouldGenerateNewTokenAndSendNewEmail() {
+    appUserService.register(new RegisterCmd("resend@tcm.fr", "password1"));
+    AppUser saved = userRepository.findByEmail("resend@tcm.fr").orElseThrow();
+    String originalToken = saved.getVerificationToken();
+    stubEmailService.clear();
+
+    appUserService.resendVerification("resend@tcm.fr");
+
+    AppUser updated = userRepository.findByEmail("resend@tcm.fr").orElseThrow();
+    assertThat(updated.getVerificationToken()).isNotNull().isNotEqualTo(originalToken);
+    assertThat(stubEmailService.getSentEmails()).hasSize(1);
+    assertThat(stubEmailService.getSentEmails().get(0).verificationLink())
+        .contains(updated.getVerificationToken());
   }
 }
