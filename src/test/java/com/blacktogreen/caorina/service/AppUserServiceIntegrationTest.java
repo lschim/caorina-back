@@ -102,4 +102,12 @@ class AppUserServiceIntegrationTest {
     assertThatThrownBy(() -> appUserService.register(new RegisterCmd(tooLongEmail, "password1")))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void newAppUser_shouldDefaultToEmailNotVerified() {
+    AppUserDto dto = appUserService.register(new RegisterCmd("defaultverify@tcm.fr", "password1"));
+
+    AppUser saved = userRepository.findByEmail("defaultverify@tcm.fr").orElseThrow();
+    assertThat(saved.isEmailVerified()).isFalse();
+  }
 }
