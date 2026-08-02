@@ -1,11 +1,13 @@
 package com.blacktogreen.caorina.service;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -15,6 +17,9 @@ public class ResendEmailService implements EmailService {
 
   private static final Logger log = LoggerFactory.getLogger(ResendEmailService.class);
 
+  private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+  private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
+
   private final RestClient restClient;
   private final String fromEmail;
 
@@ -23,11 +28,25 @@ public class ResendEmailService implements EmailService {
       @Value("${resend.api-key}") String apiKey,
       @Value("${resend.from-email}") String fromEmail) {
     this.fromEmail = fromEmail;
+    SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+    requestFactory.setConnectTimeout(CONNECT_TIMEOUT);
+    requestFactory.setReadTimeout(READ_TIMEOUT);
     this.restClient =
         builder
             .baseUrl("https://api.resend.com")
             .defaultHeader("Authorization", "Bearer " + apiKey)
+            .requestFactory(requestFactory)
             .build();
+  }
+
+  /**
+   * Test-only constructor allowing a fully pre-configured {@link RestClient} (e.g. one bound to a
+   * {@code MockRestServiceServer}) to be injected directly, bypassing the timeout-configuring logic
+   * in the public constructor. Package-private: used only from tests in this package.
+   */
+  ResendEmailService(RestClient restClient, String fromEmail) {
+    this.restClient = restClient;
+    this.fromEmail = fromEmail;
   }
 
   @Override
