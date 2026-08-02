@@ -1,6 +1,7 @@
 package com.blacktogreen.caorina.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.blacktogreen.caorina.command.RegisterCmd;
@@ -183,6 +184,13 @@ class AppUserServiceIntegrationTest {
     appUserService.register(new RegisterCmd("resend@tcm.fr", "password1"));
     AppUser saved = userRepository.findByEmail("resend@tcm.fr").orElseThrow();
     String originalToken = saved.getVerificationToken();
+    // Push the current token's issuance far enough in the past that the resend cooldown
+    // (2 minutes since the current token was issued) has elapsed, so this test can focus on
+    // proving resend generates a genuinely new token, independent of the cooldown behavior
+    // covered by resendVerification_shouldThrowIllegalArgument_whenCalledTwiceInARow.
+    saved.setVerificationTokenExpiresAt(LocalDateTime.now().plusHours(24).minusMinutes(5));
+    entityManager.persist(saved);
+    entityManager.flush();
     stubEmailService.clear();
 
     appUserService.resendVerification("resend@tcm.fr");
@@ -192,5 +200,35 @@ class AppUserServiceIntegrationTest {
     assertThat(stubEmailService.getSentEmails()).hasSize(1);
     assertThat(stubEmailService.getSentEmails().get(0).verificationLink())
         .contains(updated.getVerificationToken());
+  }
+
+  @Test
+  void resendVerification_shouldThrowIllegalArgument_whenCalledTwiceInARow() {
+    appUserService.register(new RegisterCmd("cooldown@tcm.fr", "password1"));
+    AppUser saved = userRepository.findByEmail("cooldown@tcm.fr").orElseThrow();
+    // Put the registration token far enough in the past so the first resend call below is
+    // itself outside the cooldown and succeeds, isolating the assertion to the SECOND call.
+    saved.setVerificationTokenExpiresAt(LocalDateTime.now().plusHours(24).minusMinutes(5));
+    entityManager.persist(saved);
+    entityManager.flush();
+
+    appUserService.resendVerification("cooldown@tcm.fr");
+
+    assertThatThrownBy(() -> appUserService.resendVerification("cooldown@tcm.fr"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void resendVerification_shouldFindUser_whenEmailCaseDiffersFromStoredValue() {
+    appUserService.register(new RegisterCmd("CaseTest@TCM.fr", "password1"));
+    AppUser saved = userRepository.findByEmail("casetest@tcm.fr").orElseThrow();
+    // Push the registration token's issuance outside the resend cooldown window so this
+    // assertion isolates email-case normalization, not the unrelated cooldown behavior.
+    saved.setVerificationTokenExpiresAt(LocalDateTime.now().plusHours(24).minusMinutes(5));
+    entityManager.persist(saved);
+    entityManager.flush();
+
+    assertThatCode(() -> appUserService.resendVerification("casetest@TCM.FR"))
+        .doesNotThrowAnyException();
   }
 }

@@ -90,13 +90,23 @@ public class AppUserService {
   }
 
   public void resendVerification(String email) {
+    String normalizedEmail = email == null ? null : email.trim().toLowerCase(Locale.ROOT);
+
     AppUser user =
         userRepository
-            .findByEmail(email)
-            .orElseThrow(() -> new NotFoundException("User not found: " + email));
+            .findByEmail(normalizedEmail)
+            .orElseThrow(() -> new NotFoundException("User not found: " + normalizedEmail));
 
     if (user.isEmailVerified()) {
       throw new IllegalArgumentException("cet email est déjà vérifié");
+    }
+
+    if (user.getVerificationTokenExpiresAt() != null) {
+      LocalDateTime currentTokenIssuedAt = user.getVerificationTokenExpiresAt().minusHours(24);
+      if (LocalDateTime.now().isBefore(currentTokenIssuedAt.plusMinutes(2))) {
+        throw new IllegalArgumentException(
+            "veuillez patienter avant de redemander un email de vérification");
+      }
     }
 
     String token = UUID.randomUUID().toString();
@@ -104,7 +114,7 @@ public class AppUserService {
     user.setVerificationTokenExpiresAt(LocalDateTime.now().plusHours(24));
     userRepository.save(user);
 
-    emailService.sendVerificationEmail(email, verificationLink(token));
+    emailService.sendVerificationEmail(normalizedEmail, verificationLink(token));
   }
 
   public AppUserDto getByEmail(String email) {
