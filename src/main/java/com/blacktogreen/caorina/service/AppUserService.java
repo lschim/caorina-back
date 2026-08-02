@@ -9,8 +9,11 @@ import com.blacktogreen.caorina.dto.AppUserDto;
 import com.blacktogreen.caorina.model.AppUser;
 import com.blacktogreen.caorina.model.AppUserRole;
 import com.blacktogreen.caorina.repository.AppUserRepository;
+import java.time.LocalDateTime;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -21,10 +24,18 @@ public class AppUserService {
 
   private final AppUserRepository userRepository;
   private final PasswordEncoder passwordEncoder;
+  private final EmailService emailService;
+  private final String frontendUrl;
 
-  public AppUserService(AppUserRepository userRepository, PasswordEncoder passwordEncoder) {
+  public AppUserService(
+      AppUserRepository userRepository,
+      PasswordEncoder passwordEncoder,
+      EmailService emailService,
+      @Value("${frontend.url}") String frontendUrl) {
     this.userRepository = userRepository;
     this.passwordEncoder = passwordEncoder;
+    this.emailService = emailService;
+    this.frontendUrl = frontendUrl;
   }
 
   public AppUserDto createUser(CreateUserCmd cmd) {
@@ -51,8 +62,49 @@ public class AppUserService {
     }
 
     AppUser user = new AppUser(email, passwordEncoder.encode(cmd.password()), AppUserRole.USER);
+    String token = UUID.randomUUID().toString();
+    user.setVerificationToken(token);
+    user.setVerificationTokenExpiresAt(LocalDateTime.now().plusHours(24));
     AppUser saved = userRepository.save(user);
+
+    emailService.sendVerificationEmail(email, verificationLink(token));
+
     return toDto(saved);
+  }
+
+  public void verifyEmail(String token) {
+    AppUser user =
+        userRepository
+            .findByVerificationToken(token)
+            .filter(
+                u ->
+                    u.getVerificationTokenExpiresAt() != null
+                        && u.getVerificationTokenExpiresAt().isAfter(LocalDateTime.now()))
+            .orElseThrow(
+                () -> new IllegalArgumentException("lien de vérification invalide ou expiré"));
+
+    user.setEmailVerified(true);
+    user.setVerificationToken(null);
+    user.setVerificationTokenExpiresAt(null);
+    userRepository.save(user);
+  }
+
+  public void resendVerification(String email) {
+    AppUser user =
+        userRepository
+            .findByEmail(email)
+            .orElseThrow(() -> new NotFoundException("User not found: " + email));
+
+    if (user.isEmailVerified()) {
+      throw new IllegalArgumentException("cet email est déjà vérifié");
+    }
+
+    String token = UUID.randomUUID().toString();
+    user.setVerificationToken(token);
+    user.setVerificationTokenExpiresAt(LocalDateTime.now().plusHours(24));
+    userRepository.save(user);
+
+    emailService.sendVerificationEmail(email, verificationLink(token));
   }
 
   public AppUserDto getByEmail(String email) {
@@ -83,6 +135,10 @@ public class AppUserService {
       throw new IllegalArgumentException(
           "le nouveau mot de passe doit contenir au moins 8 caractères");
     }
+  }
+
+  private String verificationLink(String token) {
+    return frontendUrl + "/verify-email?token=" + token;
   }
 
   private AppUserDto toDto(AppUser user) {
