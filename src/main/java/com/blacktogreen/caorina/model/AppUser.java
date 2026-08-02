@@ -36,11 +36,24 @@ public class AppUser implements UserDetails {
   @Column(nullable = false)
   private LocalDateTime createdAt;
 
+  @Setter
+  @Column(name = "email_verified", nullable = false)
+  private boolean emailVerified;
+
+  @Setter
+  @Column(name = "verification_token")
+  private String verificationToken;
+
+  @Setter
+  @Column(name = "verification_token_expires_at")
+  private LocalDateTime verificationTokenExpiresAt;
+
   public AppUser(String email, String passwordHash, AppUserRole role) {
     this.email = email;
     this.passwordHash = passwordHash;
     this.role = role;
     this.createdAt = java.time.LocalDateTime.now();
+    this.emailVerified = false;
   }
 
   @Override
