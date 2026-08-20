@@ -375,4 +375,116 @@ class AuthControllerIntegrationTest {
                     """))
         .andExpect(status().isNoContent());
   }
+
+  @Test
+  void forgotPassword_shouldReturn204WithoutToken_whenEmailIsKnown() throws Exception {
+    mvc.perform(
+            post("/auth/forgot-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"test@tcm.fr"}
+                    """))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void forgotPassword_shouldAlsoReturn204_whenEmailIsUnknown() throws Exception {
+    // Same status as the known-email case: the response must not reveal whether an account exists.
+    mvc.perform(
+            post("/auth/forgot-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"nobody@tcm.fr"}
+                    """))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void resetPassword_shouldReturn204AndAllowLoginWithNewPassword_whenTokenIsValid()
+      throws Exception {
+    mvc.perform(
+            post("/auth/forgot-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"test@tcm.fr"}
+                    """))
+        .andExpect(status().isNoContent());
+
+    AppUser withToken =
+        entityManager
+            .createQuery("select u from AppUser u where u.email = :email", AppUser.class)
+            .setParameter("email", "test@tcm.fr")
+            .getSingleResult();
+
+    mvc.perform(
+            post("/auth/reset-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"token":"%s","newPassword":"resetSecret1"}
+                    """
+                        .formatted(withToken.getPasswordResetToken())))
+        .andExpect(status().isNoContent());
+
+    mvc.perform(
+            post("/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"test@tcm.fr","password":"secret"}
+                    """))
+        .andExpect(status().isUnauthorized());
+
+    mvc.perform(
+            post("/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"test@tcm.fr","password":"resetSecret1"}
+                    """))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void resetPassword_shouldReturn400_whenTokenIsUnknown() throws Exception {
+    mvc.perform(
+            post("/auth/reset-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"token":"not-a-real-token","newPassword":"resetSecret1"}
+                    """))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void resetPassword_shouldReturn400_whenNewPasswordIsTooShort() throws Exception {
+    mvc.perform(
+            post("/auth/forgot-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"test@tcm.fr"}
+                    """))
+        .andExpect(status().isNoContent());
+
+    AppUser withToken =
+        entityManager
+            .createQuery("select u from AppUser u where u.email = :email", AppUser.class)
+            .setParameter("email", "test@tcm.fr")
+            .getSingleResult();
+
+    mvc.perform(
+            post("/auth/reset-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"token":"%s","newPassword":"short"}
+                    """
+                        .formatted(withToken.getPasswordResetToken())))
+        .andExpect(status().isBadRequest());
+  }
 }
