@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.blacktogreen.caorina.command.RegisterCmd;
+import com.blacktogreen.caorina.command.ResetPasswordCmd;
 import com.blacktogreen.caorina.controller.ConflictException;
 import com.blacktogreen.caorina.controller.NotFoundException;
 import com.blacktogreen.caorina.dto.AppUserDto;
@@ -230,5 +231,187 @@ class AppUserServiceIntegrationTest {
 
     assertThatCode(() -> appUserService.resendVerification("casetest@TCM.FR"))
         .doesNotThrowAnyException();
+  }
+
+  @Test
+  void requestPasswordReset_shouldDoNothing_whenEmailIsUnknown() {
+    stubEmailService.clear();
+
+    assertThatCode(() -> appUserService.requestPasswordReset("nobody@tcm.fr"))
+        .doesNotThrowAnyException();
+
+    assertThat(stubEmailService.getSentPasswordResets()).isEmpty();
+  }
+
+  @Test
+  void requestPasswordReset_shouldStoreTokenAndSendEmailWithLink_whenAccountExists() {
+    persistVerifiedUser("forgot@tcm.fr", "secret11");
+    stubEmailService.clear();
+
+    appUserService.requestPasswordReset("forgot@tcm.fr");
+
+    AppUser updated = userRepository.findByEmail("forgot@tcm.fr").orElseThrow();
+    assertThat(updated.getPasswordResetToken()).isNotNull();
+    assertThat(stubEmailService.getSentPasswordResets()).hasSize(1);
+    StubEmailService.SentPasswordReset sent = stubEmailService.getSentPasswordResets().get(0);
+    assertThat(sent.toEmail()).isEqualTo("forgot@tcm.fr");
+    assertThat(sent.resetLink()).contains(updated.getPasswordResetToken());
+  }
+
+  @Test
+  void requestPasswordReset_shouldExpireTokenOneHourAhead() {
+    persistVerifiedUser("expiry@tcm.fr", "secret11");
+
+    appUserService.requestPasswordReset("expiry@tcm.fr");
+
+    AppUser updated = userRepository.findByEmail("expiry@tcm.fr").orElseThrow();
+    assertThat(updated.getPasswordResetTokenExpiresAt())
+        .isAfter(LocalDateTime.now().plusMinutes(55))
+        .isBefore(LocalDateTime.now().plusMinutes(65));
+  }
+
+  @Test
+  void requestPasswordReset_shouldLeaveVerificationTokenUntouched() {
+    appUserService.register(new RegisterCmd("bothtokens@tcm.fr", "password1"));
+    AppUser registered = userRepository.findByEmail("bothtokens@tcm.fr").orElseThrow();
+    String verificationToken = registered.getVerificationToken();
+
+    appUserService.requestPasswordReset("bothtokens@tcm.fr");
+
+    AppUser updated = userRepository.findByEmail("bothtokens@tcm.fr").orElseThrow();
+    assertThat(updated.getVerificationToken()).isEqualTo(verificationToken);
+    assertThat(updated.getPasswordResetToken()).isNotNull().isNotEqualTo(verificationToken);
+  }
+
+  @Test
+  void requestPasswordReset_shouldNotSendSecondEmail_whenCalledTwiceInARow() {
+    persistVerifiedUser("cooldownreset@tcm.fr", "secret11");
+    stubEmailService.clear();
+
+    appUserService.requestPasswordReset("cooldownreset@tcm.fr");
+    // The cooldown must stay silent: a 400 here would make an existing account distinguishable
+    // from an unknown one, defeating the always-204 contract of the endpoint.
+    assertThatCode(() -> appUserService.requestPasswordReset("cooldownreset@tcm.fr"))
+        .doesNotThrowAnyException();
+
+    assertThat(stubEmailService.getSentPasswordResets()).hasSize(1);
+  }
+
+  @Test
+  void requestPasswordReset_shouldSendNewToken_whenCooldownHasElapsed() {
+    persistVerifiedUser("secondreset@tcm.fr", "secret11");
+    appUserService.requestPasswordReset("secondreset@tcm.fr");
+    AppUser afterFirst = userRepository.findByEmail("secondreset@tcm.fr").orElseThrow();
+    String firstToken = afterFirst.getPasswordResetToken();
+    // Backdate the token's issuance (expiry minus the 1h lifetime) beyond the 2-minute cooldown.
+    afterFirst.setPasswordResetTokenExpiresAt(LocalDateTime.now().plusHours(1).minusMinutes(5));
+    entityManager.persist(afterFirst);
+    entityManager.flush();
+    stubEmailService.clear();
+
+    appUserService.requestPasswordReset("secondreset@tcm.fr");
+
+    AppUser updated = userRepository.findByEmail("secondreset@tcm.fr").orElseThrow();
+    assertThat(updated.getPasswordResetToken()).isNotNull().isNotEqualTo(firstToken);
+    assertThat(stubEmailService.getSentPasswordResets()).hasSize(1);
+    assertThat(stubEmailService.getSentPasswordResets().get(0).resetLink())
+        .contains(updated.getPasswordResetToken());
+  }
+
+  @Test
+  void requestPasswordReset_shouldFindUser_whenEmailCaseDiffersFromStoredValue() {
+    persistVerifiedUser("casereset@tcm.fr", "secret11");
+
+    appUserService.requestPasswordReset("CaseReset@TCM.FR");
+
+    AppUser updated = userRepository.findByEmail("casereset@tcm.fr").orElseThrow();
+    assertThat(updated.getPasswordResetToken()).isNotNull();
+  }
+
+  @Test
+  void resetPassword_shouldReplaceHashAndClearToken_whenTokenIsValid() {
+    persistVerifiedUser("doreset@tcm.fr", "oldsecret");
+    appUserService.requestPasswordReset("doreset@tcm.fr");
+    String token =
+        userRepository.findByEmail("doreset@tcm.fr").orElseThrow().getPasswordResetToken();
+
+    appUserService.resetPassword(new ResetPasswordCmd(token, "brandnew1"));
+
+    AppUser updated = userRepository.findByEmail("doreset@tcm.fr").orElseThrow();
+    assertThat(passwordEncoder.matches("brandnew1", updated.getPasswordHash())).isTrue();
+    assertThat(passwordEncoder.matches("oldsecret", updated.getPasswordHash())).isFalse();
+    assertThat(updated.getPasswordResetToken()).isNull();
+    assertThat(updated.getPasswordResetTokenExpiresAt()).isNull();
+  }
+
+  @Test
+  void resetPassword_shouldThrowIllegalArgument_whenTokenIsUnknown() {
+    assertThatThrownBy(
+            () -> appUserService.resetPassword(new ResetPasswordCmd("not-a-token", "brandnew1")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void resetPassword_shouldThrowIllegalArgument_whenTokenIsExpired() {
+    persistVerifiedUser("expiredreset@tcm.fr", "oldsecret");
+    appUserService.requestPasswordReset("expiredreset@tcm.fr");
+    AppUser user = userRepository.findByEmail("expiredreset@tcm.fr").orElseThrow();
+    String token = user.getPasswordResetToken();
+    user.setPasswordResetTokenExpiresAt(LocalDateTime.now().minusMinutes(1));
+    entityManager.persist(user);
+    entityManager.flush();
+
+    assertThatThrownBy(() -> appUserService.resetPassword(new ResetPasswordCmd(token, "brandnew1")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void resetPassword_shouldThrowIllegalArgument_whenTokenIsUsedTwice() {
+    persistVerifiedUser("twicereset@tcm.fr", "oldsecret");
+    appUserService.requestPasswordReset("twicereset@tcm.fr");
+    String token =
+        userRepository.findByEmail("twicereset@tcm.fr").orElseThrow().getPasswordResetToken();
+    appUserService.resetPassword(new ResetPasswordCmd(token, "brandnew1"));
+
+    assertThatThrownBy(() -> appUserService.resetPassword(new ResetPasswordCmd(token, "another11")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void resetPassword_shouldThrowIllegalArgumentAndKeepHash_whenNewPasswordIsTooShort() {
+    persistVerifiedUser("shortreset@tcm.fr", "oldsecret");
+    appUserService.requestPasswordReset("shortreset@tcm.fr");
+    String token =
+        userRepository.findByEmail("shortreset@tcm.fr").orElseThrow().getPasswordResetToken();
+
+    assertThatThrownBy(() -> appUserService.resetPassword(new ResetPasswordCmd(token, "short")))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    AppUser unchanged = userRepository.findByEmail("shortreset@tcm.fr").orElseThrow();
+    assertThat(passwordEncoder.matches("oldsecret", unchanged.getPasswordHash())).isTrue();
+    assertThat(unchanged.getPasswordResetToken()).isEqualTo(token);
+  }
+
+  @Test
+  void resetPassword_shouldLeaveEmailVerifiedUnchanged() {
+    appUserService.register(new RegisterCmd("unverifiedreset@tcm.fr", "password1"));
+    appUserService.requestPasswordReset("unverifiedreset@tcm.fr");
+    String token =
+        userRepository.findByEmail("unverifiedreset@tcm.fr").orElseThrow().getPasswordResetToken();
+
+    appUserService.resetPassword(new ResetPasswordCmd(token, "brandnew1"));
+
+    AppUser updated = userRepository.findByEmail("unverifiedreset@tcm.fr").orElseThrow();
+    // The hash assertion proves the reset actually ran, so isEmailVerified() staying false is a
+    // real observation about the reset and not just the account's untouched initial state.
+    assertThat(passwordEncoder.matches("brandnew1", updated.getPasswordHash())).isTrue();
+    assertThat(updated.isEmailVerified()).isFalse();
+  }
+
+  private void persistVerifiedUser(String email, String rawPassword) {
+    AppUser user = new AppUser(email, passwordEncoder.encode(rawPassword), AppUserRole.USER);
+    user.setEmailVerified(true);
+    entityManager.persist(user);
+    entityManager.flush();
   }
 }

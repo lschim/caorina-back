@@ -36,7 +36,9 @@ public class SecurityConfig {
                         HttpMethod.POST,
                         "/auth/login",
                         "/auth/register",
-                        "/auth/resend-verification")
+                        "/auth/resend-verification",
+                        "/auth/forgot-password",
+                        "/auth/reset-password")
                     .permitAll()
                     .requestMatchers(HttpMethod.GET, "/auth/verify-email")
                     .permitAll()

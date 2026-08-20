@@ -1,9 +1,11 @@
 package com.blacktogreen.caorina.controller;
 
 import com.blacktogreen.caorina.command.ChangePasswordCmd;
+import com.blacktogreen.caorina.command.ForgotPasswordCmd;
 import com.blacktogreen.caorina.command.LoginCmd;
 import com.blacktogreen.caorina.command.RegisterCmd;
 import com.blacktogreen.caorina.command.ResendVerificationCmd;
+import com.blacktogreen.caorina.command.ResetPasswordCmd;
 import com.blacktogreen.caorina.dto.AppUserDto;
 import com.blacktogreen.caorina.dto.LoginResponse;
 import com.blacktogreen.caorina.model.AppUser;
@@ -78,6 +80,18 @@ public class AuthController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void resendVerification(@RequestBody ResendVerificationCmd cmd) {
     appUserService.resendVerification(cmd.email());
+  }
+
+  @PostMapping("/forgot-password")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void forgotPassword(@RequestBody ForgotPasswordCmd cmd) {
+    appUserService.requestPasswordReset(cmd.email());
+  }
+
+  @PostMapping("/reset-password")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void resetPassword(@RequestBody ResetPasswordCmd cmd) {
+    appUserService.resetPassword(cmd);
   }
 
   @GetMapping("/me")

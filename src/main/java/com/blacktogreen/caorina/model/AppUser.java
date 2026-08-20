@@ -48,6 +48,14 @@ public class AppUser implements UserDetails {
   @Column(name = "verification_token_expires_at")
   private LocalDateTime verificationTokenExpiresAt;
 
+  @Setter
+  @Column(name = "password_reset_token")
+  private String passwordResetToken;
+
+  @Setter
+  @Column(name = "password_reset_token_expires_at")
+  private LocalDateTime passwordResetTokenExpiresAt;
+
   public AppUser(String email, String passwordHash, AppUserRole role) {
     this.email = email;
     this.passwordHash = passwordHash;
