@@ -54,6 +54,40 @@ class ResendEmailServiceTest {
   }
 
   @Test
+  void sendPasswordResetEmail_shouldPostToResendWithResetLinkInBody() {
+    RestClient.Builder builder = RestClient.builder();
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+    server
+        .expect(requestTo("https://api.resend.com/emails"))
+        .andExpect(method(HttpMethod.POST))
+        .andExpect(header("Authorization", "Bearer test-api-key"))
+        .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+        .andExpect(
+            content().string(org.hamcrest.Matchers.containsString("\"from\":\"noreply@tcm.fr\"")))
+        .andExpect(
+            content().string(org.hamcrest.Matchers.containsString("\"to\":[\"student@tcm.fr\"]")))
+        .andExpect(
+            content()
+                .string(
+                    org.hamcrest.Matchers.containsString(
+                        "https://app.tcm.fr/reset-password?token=abc123")))
+        .andRespond(withSuccess("{\"id\":\"email-id\"}", MediaType.APPLICATION_JSON));
+
+    RestClient mockBoundClient =
+        builder
+            .baseUrl("https://api.resend.com")
+            .defaultHeader("Authorization", "Bearer test-api-key")
+            .build();
+    ResendEmailService service = new ResendEmailService(mockBoundClient, "noreply@tcm.fr");
+
+    service.sendPasswordResetEmail(
+        "student@tcm.fr", "https://app.tcm.fr/reset-password?token=abc123");
+
+    server.verify();
+  }
+
+  @Test
   void constructor_shouldConfigureConnectAndReadTimeouts_withoutThrowing() {
     // Exercises the real public constructor (the one Spring uses in production), which builds
     // its RestClient with an explicit connect/read timeout request factory (I1 fix). Using a

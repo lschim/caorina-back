@@ -74,4 +74,29 @@ public class ResendEmailService implements EmailService {
       log.warn("Failed to send verification email to {}", toEmail, e);
     }
   }
+
+  @Override
+  public void sendPasswordResetEmail(String toEmail, String resetLink) {
+    Map<String, Object> body =
+        Map.of(
+            "from",
+            fromEmail,
+            "to",
+            List.of(toEmail),
+            "subject",
+            "Réinitialisation de votre mot de passe",
+            "html",
+            "<p>Cliquez sur ce lien pour choisir un nouveau mot de passe : <a href=\""
+                + resetLink
+                + "\">"
+                + resetLink
+                + "</a></p><p>Ce lien expire dans 1 heure."
+                + " Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.</p>");
+
+    try {
+      restClient.post().uri("/emails").body(body).retrieve().toBodilessEntity();
+    } catch (Exception e) {
+      log.warn("Failed to send password reset email to {}", toEmail, e);
+    }
+  }
 }
